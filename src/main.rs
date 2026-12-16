@@ -75,6 +75,8 @@ async fn run_api_server() -> Result<()> {
         .unwrap_or_else(|_| "change-this-to-a-strong-secret-key".to_string());
     let addr = std::env::var("API_ADDR").unwrap_or_else(|_| "0.0.0.0:3500".to_string());
 
+    ensure_database_exists(&db_url).await?;
+
     let pool = PgPoolOptions::new()
         .max_connections(5)
         .connect(&db_url)
@@ -114,5 +116,39 @@ async fn run_api_server() -> Result<()> {
     info!("Swagger UI available at http://{}/docs", addr);
 
     axum::serve(listener, app).await?;
+    Ok(())
+}
+
+async fn ensure_database_exists(db_url: &str) -> Result<()> {
+    let mut parsed = url::Url::parse(db_url)?;
+    let db_name = parsed.path().trim_start_matches('/').to_string();
+    if db_name.is_empty() || db_name == "postgres" {
+        return Ok(());
+    }
+
+    parsed.set_path("/postgres");
+    let admin_pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(parsed.as_str())
+        .await
+        .map_err(|e| error::AppError::Config(format!("Database connection failed: {}", e)))?;
+
+    let exists: Option<(i32,)> =
+        sqlx::query_as("SELECT 1 FROM pg_database WHERE datname = $1")
+            .bind(&db_name)
+            .fetch_optional(&admin_pool)
+            .await
+            .map_err(|e| error::AppError::Config(format!("Failed to check database: {}", e)))?;
+
+    if exists.is_none() {
+        let create_sql = format!("CREATE DATABASE \"{}\"", db_name.replace('"', ""));
+        sqlx::query(&create_sql)
+            .execute(&admin_pool)
+            .await
+            .map_err(|e| error::AppError::Config(format!("Failed to create database: {}", e)))?;
+        info!(database = %db_name, "Created PostgreSQL database automatically");
+    }
+
+    admin_pool.close().await;
     Ok(())
 }
