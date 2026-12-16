@@ -232,6 +232,7 @@ async fn trigger_scheduled_run(db: PgPool, scenario_id: String, user_id: String)
                 browser::driver::close_driver(driver).await;
                 let total = items.len() as i32;
                 let json_str = serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string());
+                let _ = scenario_repo::insert_scraped_items(&db, &run.id, &scenario.id, &user_id, &scenario.app_type, &items).await;
                 let _ = scenario_repo::update_run_completed(&db, &run.id, total, &json_str, &Utc::now().to_rfc3339()).await;
                 notifier::notify_run_finished(&db, &user_id, &scenario.name, "completed", total, None).await;
             }

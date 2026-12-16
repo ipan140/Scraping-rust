@@ -4,8 +4,8 @@ use crate::browser;
 use crate::config::model::{CategoryConfig, ScraperConfig, WebDriverConfig};
 use crate::model::ScrapedItem;
 use crate::scenario::model::{
-    CreateScenarioRequest, DashboardStats, ExportQuery, RunListQuery, Scenario, ScrapeRun,
-    UpdateScenarioRequest,
+    CreateScenarioRequest, DashboardStats, ExportQuery, ItemListQuery, RunListQuery, Scenario,
+    ScrapeRun, ScrapedItemRow, UpdateScenarioRequest,
 };
 use crate::scenario::repository;
 use crate::scraper;
@@ -53,6 +53,7 @@ pub async fn create_scenario(
         id: Uuid::new_v4().to_string(),
         user_id: claims.sub,
         name: payload.name,
+        app_type: payload.app_type.unwrap_or_else(|| "general".to_string()),
         start_url: payload.start_url,
         config_json: payload.config_json,
         created_at: Utc::now().to_rfc3339(),
@@ -127,6 +128,9 @@ pub async fn run_scenario(
 
     let db = state.db.clone();
     let run_id = run.id.clone();
+    let scenario_id = scenario.id.clone();
+    let user_id = run.user_id.clone();
+    let app_type = scenario.app_type.clone();
 
     tokio::spawn(async move {
         let wd_url = std::env::var("WEBDRIVER_URL").unwrap_or_else(|_| "http://localhost:9515".to_string());
@@ -157,6 +161,7 @@ pub async fn run_scenario(
                 browser::driver::close_driver(driver).await;
                 let total = items.len() as i32;
                 let json_str = serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string());
+                let _ = repository::insert_scraped_items(&db, &run_id, &scenario_id, &user_id, &app_type, &items).await;
                 let _ = repository::update_run_completed(&db, &run_id, total, &json_str, &Utc::now().to_rfc3339()).await;
             }
             Err(e) => {
@@ -211,6 +216,9 @@ pub async fn update_scenario(
     if let Some(name) = payload.name {
         scenario.name = name;
     }
+    if let Some(app_type) = payload.app_type {
+        scenario.app_type = app_type;
+    }
     if let Some(start_url) = payload.start_url {
         scenario.start_url = start_url;
     }
@@ -223,6 +231,7 @@ pub async fn update_scenario(
         &scenario.id,
         &claims.sub,
         &scenario.name,
+        &scenario.app_type,
         &scenario.start_url,
         &scenario.config_json,
     )
@@ -360,4 +369,41 @@ pub async fn dashboard_stats(
         running_runs,
         recent_runs,
     }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/scenarios/items",
+    security(("bearer_auth" = [])),
+    params(
+        ("app_type" = Option<String>, Query, description = "Filter by app_type (e.g. ecommerce, news)"),
+        ("scenario_id" = Option<String>, Query, description = "Filter by scenario_id"),
+        ("run_id" = Option<String>, Query, description = "Filter by run_id"),
+        ("page" = Option<i64>, Query, description = "Page number (default 1)"),
+        ("per_page" = Option<i64>, Query, description = "Items per page (default 20)")
+    ),
+    responses((status = 200, description = "List scraped items", body = [ScrapedItemRow])),
+    tag = "Scenarios"
+)]
+pub async fn list_items(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Query(query): Query<ItemListQuery>,
+) -> Result<Json<Vec<ScrapedItemRow>>, (StatusCode, Json<Value>)> {
+    let page = query.page.unwrap_or(1).max(1);
+    let per_page = query.per_page.unwrap_or(20).clamp(1, 100);
+    let offset = (page - 1) * per_page;
+
+    repository::list_scraped_items(
+        &state.db,
+        &claims.sub,
+        query.app_type.as_deref(),
+        query.scenario_id.as_deref(),
+        query.run_id.as_deref(),
+        per_page,
+        offset,
+    )
+    .await
+    .map(Json)
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))
 }

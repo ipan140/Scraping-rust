@@ -83,7 +83,9 @@ async fn run_api_server() -> Result<()> {
         "\n",
         include_str!("../migrations/0002_scenarios.sql"),
         "\n",
-        include_str!("../migrations/0003_schedules_webhooks.sql")
+        include_str!("../migrations/0003_schedules_webhooks.sql"),
+        "\n",
+        include_str!("../migrations/0004_scraped_items.sql")
     );
     sqlx::raw_sql(migration_sql)
         .execute(&pool)

@@ -5,8 +5,8 @@ use crate::auth::model::{
 };
 use crate::scenario;
 use crate::scenario::model::{
-    CreateScenarioRequest, DashboardStats, ExportQuery, RunListQuery, Scenario, ScrapeRun,
-    UpdateScenarioRequest,
+    CreateScenarioRequest, DashboardStats, ExportQuery, ItemListQuery, RunListQuery, Scenario,
+    ScrapeRun, ScrapedItemRow, UpdateScenarioRequest,
 };
 use crate::scenario::scheduler::{CreateScheduleRequest, Schedule};
 use crate::webhook;
@@ -61,6 +61,7 @@ impl Modify for SecurityAddon {
         scenario::handler::delete_scenario,
         scenario::handler::run_scenario,
         scenario::handler::list_runs,
+        scenario::handler::list_items,
         scenario::handler::get_run,
         scenario::handler::export_run,
         scenario::handler::dashboard_stats,
@@ -83,9 +84,11 @@ impl Modify for SecurityAddon {
             CreateScenarioRequest,
             UpdateScenarioRequest,
             RunListQuery,
+            ItemListQuery,
             ExportQuery,
             DashboardStats,
             ScrapeRun,
+            ScrapedItemRow,
             Schedule,
             CreateScheduleRequest,
             Webhook,
@@ -134,6 +137,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/{id}/run", post(scenario::handler::run_scenario))
         .route("/runs", get(scenario::handler::list_runs))
+        .route("/items", get(scenario::handler::list_items))
         .route("/runs/{run_id}", get(scenario::handler::get_run))
         .route("/runs/{run_id}/export", get(scenario::handler::export_run))
         .layer(middleware::from_fn_with_state(
