@@ -1,4 +1,5 @@
 mod api;
+mod artifacts;
 mod auth;
 mod browser;
 mod cli;
@@ -8,6 +9,7 @@ mod model;
 mod scenario;
 mod scraper;
 mod storage;
+mod webhook;
 
 use clap::Parser;
 use cli::{CliArgs, OutputFormat};
@@ -79,7 +81,9 @@ async fn run_api_server() -> Result<()> {
     let migration_sql = concat!(
         include_str!("../migrations/0001_users.sql"),
         "\n",
-        include_str!("../migrations/0002_scenarios.sql")
+        include_str!("../migrations/0002_scenarios.sql"),
+        "\n",
+        include_str!("../migrations/0003_schedules_webhooks.sql")
     );
     sqlx::raw_sql(migration_sql)
         .execute(&pool)
@@ -87,9 +91,11 @@ async fn run_api_server() -> Result<()> {
         .map_err(|e| error::AppError::Config(format!("Migration failed: {}", e)))?;
 
     let state = api::AppState {
-        db: pool,
+        db: pool.clone(),
         jwt_secret,
     };
+
+    scenario::scheduler::start_scheduler(pool);
 
     let app = api::build_router(state);
     let listener = tokio::net::TcpListener::bind(&addr).await?;

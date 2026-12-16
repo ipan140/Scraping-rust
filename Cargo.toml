@@ -27,3 +27,5 @@ argon2 = "0.5"
 jsonwebtoken = "9"
 utoipa = { version = "5", features = ["axum_extras", "chrono"] }
 utoipa-swagger-ui = { version = "9", features = ["axum"] }
+cron = "0.13"
+reqwest = { version = "0.12", features = ["json"] }
