@@ -1,0 +1,14 @@
+webdriver:
+  url: "http://localhost:9515"
+  driver_path: "chromedriver-win64/chromedriver.exe"
+  browser: "chrome"
+  headless: true
+  page_load_timeout_secs: 30
+  implicit_wait_secs: 5
+
+scraper:
+  default_delay_ms: 1500
+  max_retries: 2
+  screenshot_on_error: true
+  screenshot_dir: "artifacts/screenshots"
+  output_dir: "output"

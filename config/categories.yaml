@@ -1,0 +1,30 @@
+categories:
+  - name: "electronics"
+    start_url: "https://example.com/electronics"
+    pagination:
+      type: "next_button"
+      selector: "a.next-page"
+      max_pages: 5
+    selectors:
+      item_container: ".product-card"
+      title: ".product-title"
+      price: ".product-price"
+      url: "a.product-link"
+    dynamic_attributes:
+      brand: ".product-brand"
+      rating: ".product-rating"
+
+  - name: "books"
+    start_url: "https://example.com/books"
+    pagination:
+      type: "query_param"
+      param_name: "page"
+      max_pages: 3
+    selectors:
+      item_container: ".book-item"
+      title: "h3.title"
+      price: "span.price"
+      url: "a"
+    dynamic_attributes:
+      author: ".book-author"
+      isbn: ".book-isbn"

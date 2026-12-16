@@ -1,0 +1,9 @@
+/target
+.git
+.env
+output/*
+!output/.gitkeep
+artifacts/screenshots/*
+!artifacts/screenshots/.gitkeep
+*.log
+docker-compose.yml
