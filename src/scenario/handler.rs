@@ -144,6 +144,8 @@ pub async fn run_scenario(
         let wd_cfg = WebDriverConfig {
             url: wd_url,
             driver_path: None,
+            proxy_url: None,
+            user_agent: None,
             browser: "chrome".to_string(),
             headless,
             page_load_timeout_secs: 30,
@@ -485,6 +487,8 @@ pub async fn preview_scenario(
     let wd_cfg = WebDriverConfig {
         url: wd_url,
         driver_path: None,
+        proxy_url: None,
+        user_agent: None,
         browser: "chrome".to_string(),
         headless,
         page_load_timeout_secs: 30,

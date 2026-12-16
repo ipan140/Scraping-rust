@@ -238,6 +238,8 @@ async fn trigger_scheduled_run(db: PgPool, scenario_id: String, user_id: String)
         let wd_cfg = WebDriverConfig {
             url: wd_url,
             driver_path: None,
+            proxy_url: None,
+            user_agent: None,
             browser: "chrome".to_string(),
             headless,
             page_load_timeout_secs: 30,

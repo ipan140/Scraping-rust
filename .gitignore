@@ -1,5 +1,7 @@
 /target
 .env
+.env.*
+!.env.example
 output/*
 !output/.gitkeep
 artifacts/screenshots/*

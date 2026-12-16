@@ -40,9 +40,6 @@ pub struct RunListQuery {
     pub per_page: Option<i64>,
 }
 
-#[derive(Debug, Clone, FromRow, Serialize, ToSchema)]
-pub struct ScrapeRun {
-
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ExportQuery {
     /// Output format: json or csv (default: json)

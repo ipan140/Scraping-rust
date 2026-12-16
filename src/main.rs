@@ -73,7 +73,7 @@ async fn run_api_server() -> Result<()> {
         .unwrap_or_else(|_| "postgres://postgres:postgres@localhost:5432/scraper_rust".to_string());
     let jwt_secret = std::env::var("JWT_SECRET")
         .unwrap_or_else(|_| "change-this-to-a-strong-secret-key".to_string());
-    let addr = std::env::var("API_ADDR").unwrap_or_else(|_| "0.0.0.0:3000".to_string());
+    let addr = std::env::var("API_ADDR").unwrap_or_else(|_| "0.0.0.0:3500".to_string());
 
     let pool = PgPoolOptions::new()
         .max_connections(5)
