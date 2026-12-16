@@ -6,6 +6,7 @@ mod cli;
 mod config;
 mod error;
 mod model;
+mod notification;
 mod scenario;
 mod scraper;
 mod storage;
@@ -85,7 +86,9 @@ async fn run_api_server() -> Result<()> {
         "\n",
         include_str!("../migrations/0003_schedules_webhooks.sql"),
         "\n",
-        include_str!("../migrations/0004_scraped_items.sql")
+        include_str!("../migrations/0004_scraped_items.sql"),
+        "\n",
+        include_str!("../migrations/0005_notifications.sql")
     );
     sqlx::raw_sql(migration_sql)
         .execute(&pool)

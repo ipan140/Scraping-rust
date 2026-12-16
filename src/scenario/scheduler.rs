@@ -259,11 +259,25 @@ async fn trigger_scheduled_run(db: PgPool, scenario_id: String, user_id: String)
                 let json_str = serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string());
                 let _ = scenario_repo::insert_scraped_items(&db, &run.id, &scenario.id, &user_id, &scenario.app_type, &items).await;
                 let _ = scenario_repo::update_run_completed(&db, &run.id, total, &json_str, &Utc::now().to_rfc3339()).await;
+                let _ = crate::notification::repository::create_notification(
+                    &db,
+                    &user_id,
+                    "Scheduled Scraping Selesai",
+                    &format!("Scenario '{}' selesai: {} item ditemukan.", scenario.name, total),
+                )
+                .await;
                 notifier::notify_run_finished(&db, &user_id, &scenario.name, "completed", total, None).await;
             }
             Err(e) => {
                 let err_msg = e.to_string();
                 let _ = scenario_repo::update_run_failed(&db, &run.id, &err_msg, &Utc::now().to_rfc3339()).await;
+                let _ = crate::notification::repository::create_notification(
+                    &db,
+                    &user_id,
+                    "Scheduled Scraping Gagal",
+                    &format!("Scenario '{}' gagal: {}", scenario.name, err_msg),
+                )
+                .await;
                 notifier::notify_run_finished(&db, &user_id, &scenario.name, "failed", 0, Some(&err_msg)).await;
             }
         }

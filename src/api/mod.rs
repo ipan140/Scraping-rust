@@ -1,4 +1,6 @@
 use crate::artifacts;
+use crate::notification;
+use crate::notification::model::{Notification, NotificationListResponse};
 use crate::auth;
 use crate::auth::model::{
     AuthResponse, LoginRequest, RegisterRequest, UpdateProfileRequest, UserResponse,
@@ -76,6 +78,9 @@ impl Modify for SecurityAddon {
         webhook::handler::create_webhook,
         webhook::handler::delete_webhook,
         webhook::handler::toggle_webhook,
+        notification::handler::list_notifications,
+        notification::handler::mark_read,
+        notification::handler::mark_all_read,
         artifacts::get_screenshot,
     ),
     components(
@@ -98,7 +103,9 @@ impl Modify for SecurityAddon {
             Schedule,
             CreateScheduleRequest,
             Webhook,
-            CreateWebhookRequest
+            CreateWebhookRequest,
+            Notification,
+            NotificationListResponse
         )
     ),
     modifiers(&SecurityAddon),
@@ -108,6 +115,7 @@ impl Modify for SecurityAddon {
         (name = "Dashboard", description = "Dashboard summary and statistics"),
         (name = "Schedules", description = "Cron scheduler for automated scraping"),
         (name = "Webhooks", description = "Webhook notifications for run results"),
+        (name = "Notifications", description = "In-app dashboard notifications"),
         (name = "Artifacts", description = "View error screenshots")
     ),
     info(
@@ -194,12 +202,22 @@ pub fn build_router(state: AppState) -> Router {
             auth::middleware::auth_middleware,
         ));
 
+    let protected_notifications = Router::new()
+        .route("/", get(notification::handler::list_notifications))
+        .route("/{id}/read", patch(notification::handler::mark_read))
+        .route("/read-all", patch(notification::handler::mark_all_read))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::middleware::auth_middleware,
+        ));
+
     let api_v1 = Router::new()
         .nest("/auth", public_auth.merge(protected_auth))
         .nest("/scenarios", protected_scenarios)
         .nest("/dashboard", protected_dashboard)
         .nest("/schedules", protected_schedules)
         .nest("/webhooks", protected_webhooks)
+        .nest("/notifications", protected_notifications)
         .nest("/artifacts", protected_artifacts);
 
     Router::new()

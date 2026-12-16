@@ -163,9 +163,24 @@ pub async fn run_scenario(
                 let json_str = serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string());
                 let _ = repository::insert_scraped_items(&db, &run_id, &scenario_id, &user_id, &app_type, &items).await;
                 let _ = repository::update_run_completed(&db, &run_id, total, &json_str, &Utc::now().to_rfc3339()).await;
+                let _ = crate::notification::repository::create_notification(
+                    &db,
+                    &user_id,
+                    "Scraping Selesai",
+                    &format!("Scenario '{}' selesai: {} item ditemukan.", scenario.name, total),
+                )
+                .await;
             }
             Err(e) => {
-                let _ = repository::update_run_failed(&db, &run_id, &e.to_string(), &Utc::now().to_rfc3339()).await;
+                let err_msg = e.to_string();
+                let _ = repository::update_run_failed(&db, &run_id, &err_msg, &Utc::now().to_rfc3339()).await;
+                let _ = crate::notification::repository::create_notification(
+                    &db,
+                    &user_id,
+                    "Scraping Gagal",
+                    &format!("Scenario '{}' gagal: {}", scenario.name, err_msg),
+                )
+                .await;
             }
         }
     });
