@@ -79,3 +79,23 @@ pub async fn delete_webhook(
     }
     Ok(StatusCode::NO_CONTENT)
 }
+
+#[utoipa::path(
+    patch,
+    path = "/api/v1/webhooks/{id}/toggle",
+    security(("bearer_auth" = [])),
+    params(("id" = String, Path, description = "Webhook ID")),
+    responses((status = 200, description = "Webhook toggled", body = Webhook), (status = 404, description = "Not found")),
+    tag = "Webhooks"
+)]
+pub async fn toggle_webhook(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(id): Path<String>,
+) -> Result<Json<Webhook>, (StatusCode, Json<Value>)> {
+    repository::toggle_webhook(&state.db, &id, &claims.sub)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?
+        .map(Json)
+        .ok_or((StatusCode::NOT_FOUND, Json(json!({ "error": "Webhook not found" }))))
+}

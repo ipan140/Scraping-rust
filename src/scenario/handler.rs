@@ -4,8 +4,8 @@ use crate::browser;
 use crate::config::model::{CategoryConfig, ScraperConfig, WebDriverConfig};
 use crate::model::ScrapedItem;
 use crate::scenario::model::{
-    CreateScenarioRequest, DashboardStats, ExportQuery, ItemListQuery, RunListQuery, Scenario,
-    ScrapeRun, ScrapedItemRow, UpdateScenarioRequest,
+    CreateScenarioRequest, DashboardStats, ExportQuery, ItemListQuery, PreviewRequest,
+    RunListQuery, Scenario, ScrapeRun, ScrapedItemRow, UpdateScenarioRequest,
 };
 use crate::scenario::repository;
 use crate::scraper;
@@ -379,6 +379,7 @@ pub async fn dashboard_stats(
         ("app_type" = Option<String>, Query, description = "Filter by app_type (e.g. ecommerce, news)"),
         ("scenario_id" = Option<String>, Query, description = "Filter by scenario_id"),
         ("run_id" = Option<String>, Query, description = "Filter by run_id"),
+        ("q" = Option<String>, Query, description = "Search keyword in title or attributes"),
         ("page" = Option<i64>, Query, description = "Page number (default 1)"),
         ("per_page" = Option<i64>, Query, description = "Items per page (default 20)")
     ),
@@ -400,10 +401,117 @@ pub async fn list_items(
         query.app_type.as_deref(),
         query.scenario_id.as_deref(),
         query.run_id.as_deref(),
+        query.q.as_deref(),
         per_page,
         offset,
     )
     .await
     .map(Json)
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/scenarios/preview",
+    security(("bearer_auth" = [])),
+    request_body = PreviewRequest,
+    responses((status = 200, description = "Preview scraped items (max 5)"), (status = 400, description = "Invalid config")),
+    tag = "Scenarios"
+)]
+pub async fn preview_scenario(
+    Json(payload): Json<PreviewRequest>,
+) -> Result<Json<Vec<ScrapedItem>>, (StatusCode, Json<Value>)> {
+    let mut category_cfg: CategoryConfig = serde_json::from_str(&payload.config_json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("Invalid config_json: {}", e) }))))?;
+    category_cfg.start_url = payload.start_url;
+
+    let wd_url = std::env::var("WEBDRIVER_URL").unwrap_or_else(|_| "http://localhost:9515".to_string());
+    let headless = std::env::var("HEADLESS")
+        .ok()
+        .and_then(|v| v.parse::<bool>().ok())
+        .unwrap_or(true);
+
+    let wd_cfg = WebDriverConfig {
+        url: wd_url,
+        driver_path: None,
+        browser: "chrome".to_string(),
+        headless,
+        page_load_timeout_secs: 30,
+        implicit_wait_secs: 5,
+    };
+    let scraper_cfg = ScraperConfig {
+        default_delay_ms: 500,
+        max_retries: 1,
+        screenshot_on_error: false,
+        screenshot_dir: "artifacts/screenshots".to_string(),
+        output_dir: "output".to_string(),
+    };
+
+    let driver = browser::driver::init_driver(&wd_cfg)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+
+    let mut items = scraper::engine::run_scraper(&driver, &[category_cfg], &scraper_cfg, None).await;
+    browser::driver::close_driver(driver).await;
+    items.truncate(5);
+
+    Ok(Json(items))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/scenarios/{id}/clone",
+    security(("bearer_auth" = [])),
+    params(("id" = String, Path, description = "Scenario ID")),
+    responses((status = 201, description = "Scenario cloned", body = Scenario), (status = 404, description = "Not found")),
+    tag = "Scenarios"
+)]
+pub async fn clone_scenario(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(id): Path<String>,
+) -> Result<(StatusCode, Json<Scenario>), (StatusCode, Json<Value>)> {
+    let orig = repository::find_scenario(&state.db, &id, &claims.sub)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?
+        .ok_or((StatusCode::NOT_FOUND, Json(json!({ "error": "Scenario not found" }))))?;
+
+    let cloned = Scenario {
+        id: Uuid::new_v4().to_string(),
+        user_id: claims.sub,
+        name: format!("{} (Copy)", orig.name),
+        app_type: orig.app_type,
+        start_url: orig.start_url,
+        config_json: orig.config_json,
+        created_at: Utc::now().to_rfc3339(),
+    };
+
+    repository::create_scenario(&state.db, &cloned)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+
+    Ok((StatusCode::CREATED, Json(cloned)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/scenarios/runs/{run_id}",
+    security(("bearer_auth" = [])),
+    params(("run_id" = String, Path, description = "Run ID")),
+    responses((status = 204, description = "Run deleted"), (status = 404, description = "Not found")),
+    tag = "Scenarios"
+)]
+pub async fn delete_run(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(run_id): Path<String>,
+) -> Result<StatusCode, (StatusCode, Json<Value>)> {
+    let affected = repository::delete_run(&state.db, &run_id, &claims.sub)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+
+    if affected == 0 {
+        return Err((StatusCode::NOT_FOUND, Json(json!({ "error": "Run not found" }))));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }

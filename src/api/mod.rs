@@ -5,15 +5,15 @@ use crate::auth::model::{
 };
 use crate::scenario;
 use crate::scenario::model::{
-    CreateScenarioRequest, DashboardStats, ExportQuery, ItemListQuery, RunListQuery, Scenario,
-    ScrapeRun, ScrapedItemRow, UpdateScenarioRequest,
+    CreateScenarioRequest, DashboardStats, ExportQuery, ItemListQuery, PreviewRequest,
+    RunListQuery, Scenario, ScrapeRun, ScrapedItemRow, UpdateScenarioRequest,
 };
 use crate::scenario::scheduler::{CreateScheduleRequest, Schedule};
 use crate::webhook;
 use crate::webhook::model::{CreateWebhookRequest, Webhook};
 use axum::{
     middleware,
-    routing::{get, post},
+    routing::{get, patch, post},
     Router,
 };
 use sqlx::PgPool;
@@ -59,18 +59,23 @@ impl Modify for SecurityAddon {
         scenario::handler::create_scenario,
         scenario::handler::update_scenario,
         scenario::handler::delete_scenario,
+        scenario::handler::clone_scenario,
+        scenario::handler::preview_scenario,
         scenario::handler::run_scenario,
         scenario::handler::list_runs,
         scenario::handler::list_items,
         scenario::handler::get_run,
+        scenario::handler::delete_run,
         scenario::handler::export_run,
         scenario::handler::dashboard_stats,
         scenario::scheduler::list_schedules,
         scenario::scheduler::create_schedule,
         scenario::scheduler::delete_schedule,
+        scenario::scheduler::toggle_schedule,
         webhook::handler::list_webhooks,
         webhook::handler::create_webhook,
         webhook::handler::delete_webhook,
+        webhook::handler::toggle_webhook,
         artifacts::get_screenshot,
     ),
     components(
@@ -83,6 +88,7 @@ impl Modify for SecurityAddon {
             Scenario,
             CreateScenarioRequest,
             UpdateScenarioRequest,
+            PreviewRequest,
             RunListQuery,
             ItemListQuery,
             ExportQuery,
@@ -136,9 +142,14 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(scenario::handler::delete_scenario),
         )
         .route("/{id}/run", post(scenario::handler::run_scenario))
+        .route("/{id}/clone", post(scenario::handler::clone_scenario))
+        .route("/preview", post(scenario::handler::preview_scenario))
         .route("/runs", get(scenario::handler::list_runs))
         .route("/items", get(scenario::handler::list_items))
-        .route("/runs/{run_id}", get(scenario::handler::get_run))
+        .route(
+            "/runs/{run_id}",
+            get(scenario::handler::get_run).delete(scenario::handler::delete_run),
+        )
         .route("/runs/{run_id}/export", get(scenario::handler::export_run))
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -158,6 +169,7 @@ pub fn build_router(state: AppState) -> Router {
             get(scenario::scheduler::list_schedules).post(scenario::scheduler::create_schedule),
         )
         .route("/{id}", axum::routing::delete(scenario::scheduler::delete_schedule))
+        .route("/{id}/toggle", patch(scenario::scheduler::toggle_schedule))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::middleware::auth_middleware,
@@ -169,6 +181,7 @@ pub fn build_router(state: AppState) -> Router {
             get(webhook::handler::list_webhooks).post(webhook::handler::create_webhook),
         )
         .route("/{id}", axum::routing::delete(webhook::handler::delete_webhook))
+        .route("/{id}/toggle", patch(webhook::handler::toggle_webhook))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::middleware::auth_middleware,

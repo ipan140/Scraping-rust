@@ -133,6 +133,31 @@ pub async fn delete_schedule(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/schedules/{id}/toggle",
+    security(("bearer_auth" = [])),
+    params(("id" = String, Path, description = "Schedule ID")),
+    responses((status = 200, description = "Schedule toggled", body = Schedule), (status = 404, description = "Not found")),
+    tag = "Schedules"
+)]
+pub async fn toggle_schedule(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(id): Path<String>,
+) -> Result<Json<Schedule>, (StatusCode, Json<Value>)> {
+    sqlx::query_as::<_, Schedule>(
+        "UPDATE schedules SET enabled = NOT enabled WHERE id = $1 AND user_id = $2 RETURNING id, scenario_id, user_id, cron_expr, enabled, last_run_at, created_at",
+    )
+    .bind(&id)
+    .bind(&claims.sub)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?
+    .map(Json)
+    .ok_or((StatusCode::NOT_FOUND, Json(json!({ "error": "Schedule not found" }))))
+}
+
 pub fn start_scheduler(db: PgPool) {
     tokio::spawn(async move {
         info!("Cron scheduler started");

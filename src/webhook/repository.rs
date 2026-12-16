@@ -42,3 +42,17 @@ pub async fn delete_webhook(pool: &PgPool, id: &str, user_id: &str) -> Result<u6
         .await?;
     Ok(res.rows_affected())
 }
+
+pub async fn toggle_webhook(
+    pool: &PgPool,
+    id: &str,
+    user_id: &str,
+) -> Result<Option<Webhook>, sqlx::Error> {
+    sqlx::query_as::<_, Webhook>(
+        "UPDATE webhooks SET enabled = NOT enabled WHERE id = $1 AND user_id = $2 RETURNING id, user_id, name, url, enabled, created_at",
+    )
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+}

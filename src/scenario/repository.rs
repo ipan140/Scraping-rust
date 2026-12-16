@@ -235,9 +235,11 @@ pub async fn list_scraped_items(
     app_type: Option<&str>,
     scenario_id: Option<&str>,
     run_id: Option<&str>,
+    q: Option<&str>,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<ScrapedItemRow>, sqlx::Error> {
+    let pattern = q.map(|s| format!("%{}%", s));
     sqlx::query_as::<_, ScrapedItemRow>(
         "SELECT id, run_id, scenario_id, user_id, app_type, category, title, price, url, attributes_json, scraped_at \
          FROM scraped_items \
@@ -245,14 +247,25 @@ pub async fn list_scraped_items(
          AND ($2::TEXT IS NULL OR app_type = $2) \
          AND ($3::TEXT IS NULL OR scenario_id = $3) \
          AND ($4::TEXT IS NULL OR run_id = $4) \
-         ORDER BY scraped_at DESC LIMIT $5 OFFSET $6",
+         AND ($5::TEXT IS NULL OR title ILIKE $5 OR attributes_json ILIKE $5) \
+         ORDER BY scraped_at DESC LIMIT $6 OFFSET $7",
     )
     .bind(user_id)
     .bind(app_type)
     .bind(scenario_id)
     .bind(run_id)
+    .bind(pattern)
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
     .await
+}
+
+pub async fn delete_run(pool: &PgPool, run_id: &str, user_id: &str) -> Result<u64, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM scrape_runs WHERE id = $1 AND user_id = $2")
+        .bind(run_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected())
 }

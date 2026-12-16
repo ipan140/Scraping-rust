@@ -79,8 +79,18 @@ pub struct ItemListQuery {
     pub app_type: Option<String>,
     pub scenario_id: Option<String>,
     pub run_id: Option<String>,
+    /// Search keyword in title or attributes
+    pub q: Option<String>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PreviewRequest {
+    #[schema(example = "https://example.com/electronics")]
+    pub start_url: String,
+    /// JSON string matching CategoryConfig
+    pub config_json: String,
 }
 
 #[derive(Debug, Clone, FromRow, Serialize, ToSchema)]
