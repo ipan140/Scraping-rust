@@ -1,19 +1,25 @@
+mod api;
+mod auth;
 mod browser;
 mod cli;
 mod config;
 mod error;
 mod model;
+mod scenario;
 mod scraper;
 mod storage;
 
 use clap::Parser;
 use cli::{CliArgs, OutputFormat};
 use error::Result;
+use sqlx::postgres::PgPoolOptions;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let _ = dotenvy::dotenv();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -21,8 +27,12 @@ async fn main() -> Result<()> {
         .init();
 
     let args = CliArgs::parse();
-    let loaded = config::load_config(&args.config, &args)?;
 
+    if !args.scrape {
+        return run_api_server().await;
+    }
+
+    let loaded = config::load_config(&args.config, &args)?;
     let driver = browser::driver::init_driver(&loaded.app.webdriver).await?;
 
     let items = scraper::engine::run_scraper(
@@ -50,5 +60,42 @@ async fn main() -> Result<()> {
     };
 
     info!(total_items = items.len(), output = %output_path, "Scraping completed");
+    Ok(())
+}
+
+async fn run_api_server() -> Result<()> {
+    let db_url = std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://postgres:postgres@localhost:5432/scraper_rust".to_string());
+    let jwt_secret = std::env::var("JWT_SECRET")
+        .unwrap_or_else(|_| "change-this-to-a-strong-secret-key".to_string());
+    let addr = std::env::var("API_ADDR").unwrap_or_else(|_| "0.0.0.0:3000".to_string());
+
+    let pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&db_url)
+        .await
+        .map_err(|e| error::AppError::Config(format!("Database connection failed: {}", e)))?;
+
+    let migration_sql = concat!(
+        include_str!("../migrations/0001_users.sql"),
+        "\n",
+        include_str!("../migrations/0002_scenarios.sql")
+    );
+    sqlx::raw_sql(migration_sql)
+        .execute(&pool)
+        .await
+        .map_err(|e| error::AppError::Config(format!("Migration failed: {}", e)))?;
+
+    let state = api::AppState {
+        db: pool,
+        jwt_secret,
+    };
+
+    let app = api::build_router(state);
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    info!("API server listening on http://{}", addr);
+    info!("Swagger UI available at http://{}/docs", addr);
+
+    axum::serve(listener, app).await?;
     Ok(())
 }

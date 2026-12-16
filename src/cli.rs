@@ -26,4 +26,8 @@ pub struct CliArgs {
     /// Path to the config directory
     #[arg(long, default_value = "config")]
     pub config: PathBuf,
+
+    /// Run one-off CLI scraper instead of starting the API server
+    #[arg(long)]
+    pub scrape: bool,
 }
