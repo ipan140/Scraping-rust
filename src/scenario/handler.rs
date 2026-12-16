@@ -566,3 +566,63 @@ pub async fn delete_run(
     }
     Ok(StatusCode::NO_CONTENT)
 }
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/scenarios/export",
+    security(("bearer_auth" = [])),
+    responses((status = 200, description = "Export scenarios as JSON", body = [Scenario])),
+    tag = "Scenarios"
+)]
+pub async fn export_scenarios(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
+    let scenarios = repository::list_scenarios(&state.db, &claims.sub)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+
+    let json_bytes = serde_json::to_vec_pretty(&scenarios).unwrap_or_default();
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"scenarios_backup.json\"".to_string(),
+            ),
+        ],
+        json_bytes,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/scenarios/import",
+    security(("bearer_auth" = [])),
+    request_body = Vec<CreateScenarioRequest>,
+    responses((status = 201, description = "Scenarios imported", body = [Scenario])),
+    tag = "Scenarios"
+)]
+pub async fn import_scenarios(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(payload): Json<Vec<CreateScenarioRequest>>,
+) -> Result<(StatusCode, Json<Vec<Scenario>>), (StatusCode, Json<Value>)> {
+    let mut created = Vec::with_capacity(payload.len());
+    for req in payload {
+        let scenario = Scenario {
+            id: Uuid::new_v4().to_string(),
+            user_id: claims.sub.clone(),
+            name: req.name,
+            app_type: req.app_type.unwrap_or_else(|| "general".to_string()),
+            start_url: req.start_url,
+            config_json: req.config_json,
+            created_at: Utc::now().to_rfc3339(),
+        };
+        repository::create_scenario(&state.db, &scenario)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+        created.push(scenario);
+    }
+    Ok((StatusCode::CREATED, Json(created)))
+}

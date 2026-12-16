@@ -105,7 +105,8 @@ async fn run_api_server() -> Result<()> {
         driver_semaphore: std::sync::Arc::new(tokio::sync::Semaphore::new(3)),
     };
 
-    scenario::scheduler::start_scheduler(pool);
+    scenario::scheduler::start_scheduler(pool.clone());
+    scenario::scheduler::start_cleanup_job(pool, 30);
 
     let app = api::build_router(state);
     let listener = tokio::net::TcpListener::bind(&addr).await?;

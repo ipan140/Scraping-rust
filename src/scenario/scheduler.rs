@@ -283,3 +283,35 @@ async fn trigger_scheduled_run(db: PgPool, scenario_id: String, user_id: String)
         }
     });
 }
+
+pub fn start_cleanup_job(db: PgPool, retention_days: i64) {
+    tokio::spawn(async move {
+        info!(retention_days, "Auto-cleanup job started");
+        loop {
+            let cutoff = (Utc::now() - chrono::Duration::days(retention_days)).to_rfc3339();
+            let _ = sqlx::query("DELETE FROM scraped_items WHERE scraped_at < $1")
+                .bind(&cutoff)
+                .execute(&db)
+                .await;
+            let _ = sqlx::query("DELETE FROM scrape_runs WHERE started_at < $1")
+                .bind(&cutoff)
+                .execute(&db)
+                .await;
+
+            if let Ok(mut entries) = tokio::fs::read_dir("artifacts/screenshots").await {
+                let max_age = Duration::from_secs((retention_days as u64) * 86400);
+                while let Ok(Some(entry)) = entries.next_entry().await {
+                    if let Ok(meta) = entry.metadata().await {
+                        if let Ok(modified) = meta.modified() {
+                            if modified.elapsed().unwrap_or_default() > max_age {
+                                let _ = tokio::fs::remove_file(entry.path()).await;
+                            }
+                        }
+                    }
+                }
+            }
+
+            tokio::time::sleep(Duration::from_secs(86400)).await;
+        }
+    });
+}

@@ -85,6 +85,8 @@ impl Modify for SecurityAddon {
         scenario::handler::delete_scenario,
         scenario::handler::clone_scenario,
         scenario::handler::preview_scenario,
+        scenario::handler::export_scenarios,
+        scenario::handler::import_scenarios,
         scenario::handler::run_scenario,
         scenario::handler::list_runs,
         scenario::handler::list_items,
@@ -187,6 +189,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/{id}/run", post(scenario::handler::run_scenario))
         .route("/{id}/clone", post(scenario::handler::clone_scenario))
         .route("/preview", post(scenario::handler::preview_scenario))
+        .route("/export", get(scenario::handler::export_scenarios))
+        .route("/import", post(scenario::handler::import_scenarios))
         .route("/runs", get(scenario::handler::list_runs))
         .route("/items", get(scenario::handler::list_items))
         .route(
