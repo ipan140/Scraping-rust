@@ -289,7 +289,7 @@ pub async fn list_runs(
     security(("bearer_auth" = [])),
     params(
         ("run_id" = String, Path, description = "Run ID"),
-        ("format" = Option<String>, Query, description = "Export format: json or csv (default json)")
+        ("format" = Option<String>, Query, description = "Export format: json, csv, or xlsx (default json)")
     ),
     responses((status = 200, description = "Exported file"), (status = 404, description = "Not found")),
     tag = "Scenarios"
@@ -308,7 +308,41 @@ pub async fn export_run(
     let raw_json = run.result_json.unwrap_or_else(|| "[]".to_string());
     let fmt = query.format.unwrap_or_else(|| "json".to_string()).to_lowercase();
 
-    if fmt == "csv" {
+    if fmt == "xlsx" {
+        let items: Vec<ScrapedItem> = serde_json::from_str(&raw_json).unwrap_or_default();
+        let mut workbook = rust_xlsxwriter::Workbook::new();
+        let sheet = workbook.add_worksheet();
+
+        let _ = sheet.write_string(0, 0, "category");
+        let _ = sheet.write_string(0, 1, "title");
+        let _ = sheet.write_string(0, 2, "price");
+        let _ = sheet.write_string(0, 3, "url");
+        let _ = sheet.write_string(0, 4, "scraped_at");
+
+        for (idx, item) in items.iter().enumerate() {
+            let row = (idx + 1) as u32;
+            let _ = sheet.write_string(row, 0, &item.category);
+            let _ = sheet.write_string(row, 1, &item.title);
+            let _ = sheet.write_string(row, 2, item.price.as_deref().unwrap_or(""));
+            let _ = sheet.write_string(row, 3, item.url.as_deref().unwrap_or(""));
+            let _ = sheet.write_string(row, 4, &item.scraped_at.to_rfc3339());
+        }
+
+        let data = workbook.save_to_buffer().unwrap_or_default();
+        Ok((
+            [
+                (
+                    header::CONTENT_TYPE,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+                ),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"run_{}.xlsx\"", run_id),
+                ),
+            ],
+            data,
+        ))
+    } else if fmt == "csv" {
         let items: Vec<ScrapedItem> = serde_json::from_str(&raw_json).unwrap_or_default();
         let mut wtr = csv::Writer::from_writer(vec![]);
         let _ = wtr.write_record(["category", "title", "price", "url", "scraped_at"]);
