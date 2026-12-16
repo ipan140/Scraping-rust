@@ -208,6 +208,21 @@ pub async fn insert_scraped_items(
     items: &[ScrapedItem],
 ) -> Result<(), sqlx::Error> {
     for item in items {
+        // Deduplication & price-change check: skip if same scenario + title + price already exists
+        let existing: Option<(Option<String>,)> = sqlx::query_as(
+            "SELECT price FROM scraped_items WHERE scenario_id = $1 AND title = $2 ORDER BY scraped_at DESC LIMIT 1",
+        )
+        .bind(scenario_id)
+        .bind(&item.title)
+        .fetch_optional(pool)
+        .await?;
+
+        if let Some((prev_price,)) = existing {
+            if prev_price == item.price {
+                continue;
+            }
+        }
+
         let attrs_json = serde_json::to_string(&item.attributes).unwrap_or_else(|_| "{}".to_string());
         sqlx::query(
             "INSERT INTO scraped_items (id, run_id, scenario_id, user_id, app_type, category, title, price, url, attributes_json, scraped_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",

@@ -12,6 +12,10 @@ pub struct WebDriverConfig {
     pub url: String,
     #[serde(default)]
     pub driver_path: Option<String>,
+    #[serde(default)]
+    pub proxy_url: Option<String>,
+    #[serde(default)]
+    pub user_agent: Option<String>,
     pub browser: String,
     pub headless: bool,
     pub page_load_timeout_secs: u64,

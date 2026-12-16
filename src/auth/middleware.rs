@@ -1,4 +1,5 @@
 use crate::api::AppState;
+use crate::api_key::repository as api_key_repo;
 use crate::auth::model::Claims;
 use crate::auth::service::verify_jwt;
 use axum::{
@@ -13,6 +14,21 @@ pub async fn auth_middleware(
     mut req: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
+    if let Some(api_key) = req.headers().get("X-API-Key").and_then(|v| v.to_str().ok()) {
+        let user_id = api_key_repo::find_user_id_by_key(&state.db, api_key)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+
+        req.extensions_mut().insert(Claims {
+            sub: user_id,
+            email: String::new(),
+            role: "api_key".to_string(),
+            exp: usize::MAX,
+        });
+        return Ok(next.run(req).await);
+    }
+
     let auth_header = req
         .headers()
         .get(header::AUTHORIZATION)

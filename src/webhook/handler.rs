@@ -1,6 +1,6 @@
 use crate::api::AppState;
 use crate::auth::model::Claims;
-use crate::webhook::model::{CreateWebhookRequest, Webhook};
+use crate::webhook::model::{CreateWebhookRequest, UpdateWebhookRequest, Webhook};
 use crate::webhook::repository;
 use axum::{
     extract::{Extension, Path, State},
@@ -98,4 +98,32 @@ pub async fn toggle_webhook(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?
         .map(Json)
         .ok_or((StatusCode::NOT_FOUND, Json(json!({ "error": "Webhook not found" }))))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/webhooks/{id}",
+    security(("bearer_auth" = [])),
+    params(("id" = String, Path, description = "Webhook ID")),
+    request_body = UpdateWebhookRequest,
+    responses((status = 200, description = "Webhook updated", body = Webhook), (status = 404, description = "Not found")),
+    tag = "Webhooks"
+)]
+pub async fn update_webhook(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(id): Path<String>,
+    Json(payload): Json<UpdateWebhookRequest>,
+) -> Result<Json<Webhook>, (StatusCode, Json<Value>)> {
+    repository::update_webhook(
+        &state.db,
+        &id,
+        &claims.sub,
+        payload.name.as_deref(),
+        payload.url.as_deref(),
+    )
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?
+    .map(Json)
+    .ok_or((StatusCode::NOT_FOUND, Json(json!({ "error": "Webhook not found" }))))
 }

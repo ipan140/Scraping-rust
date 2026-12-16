@@ -56,3 +56,21 @@ pub async fn toggle_webhook(
     .fetch_optional(pool)
     .await
 }
+
+pub async fn update_webhook(
+    pool: &PgPool,
+    id: &str,
+    user_id: &str,
+    name: Option<&str>,
+    url: Option<&str>,
+) -> Result<Option<Webhook>, sqlx::Error> {
+    sqlx::query_as::<_, Webhook>(
+        "UPDATE webhooks SET name = COALESCE($1, name), url = COALESCE($2, url) WHERE id = $3 AND user_id = $4 RETURNING id, user_id, name, url, enabled, created_at",
+    )
+    .bind(name)
+    .bind(url)
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+}

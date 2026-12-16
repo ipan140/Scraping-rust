@@ -16,6 +16,16 @@ pub async fn init_driver(cfg: &WebDriverConfig) -> Result<WebDriver> {
     if cfg.headless {
         caps.add_arg("--headless=new")?;
     }
+    if let Some(ref proxy) = cfg.proxy_url {
+        if !proxy.trim().is_empty() {
+            caps.add_arg(&format!("--proxy-server={}", proxy))?;
+        }
+    }
+    if let Some(ref ua) = cfg.user_agent {
+        if !ua.trim().is_empty() {
+            caps.add_arg(&format!("--user-agent={}", ua))?;
+        }
+    }
     caps.add_arg("--no-sandbox")?;
     caps.add_arg("--disable-dev-shm-usage")?;
 

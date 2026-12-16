@@ -127,12 +127,14 @@ pub async fn run_scenario(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
 
     let db = state.db.clone();
+    let sem = state.driver_semaphore.clone();
     let run_id = run.id.clone();
     let scenario_id = scenario.id.clone();
     let user_id = run.user_id.clone();
     let app_type = scenario.app_type.clone();
 
     tokio::spawn(async move {
+        let _permit = sem.acquire_owned().await;
         let wd_url = std::env::var("WEBDRIVER_URL").unwrap_or_else(|_| "http://localhost:9515".to_string());
         let headless = std::env::var("HEADLESS")
             .ok()

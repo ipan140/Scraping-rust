@@ -19,3 +19,9 @@ pub struct CreateWebhookRequest {
     #[schema(example = "https://discord.com/api/webhooks/...")]
     pub url: String,
 }
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateWebhookRequest {
+    pub name: Option<String>,
+    pub url: Option<String>,
+}

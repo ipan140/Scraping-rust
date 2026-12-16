@@ -1,5 +1,7 @@
 mod api;
+mod api_key;
 mod artifacts;
+mod audit;
 mod auth;
 mod browser;
 mod cli;
@@ -88,7 +90,9 @@ async fn run_api_server() -> Result<()> {
         "\n",
         include_str!("../migrations/0004_scraped_items.sql"),
         "\n",
-        include_str!("../migrations/0005_notifications.sql")
+        include_str!("../migrations/0005_notifications.sql"),
+        "\n",
+        include_str!("../migrations/0006_api_keys_audit_dedup.sql")
     );
     sqlx::raw_sql(migration_sql)
         .execute(&pool)
@@ -98,6 +102,7 @@ async fn run_api_server() -> Result<()> {
     let state = api::AppState {
         db: pool.clone(),
         jwt_secret,
+        driver_semaphore: std::sync::Arc::new(tokio::sync::Semaphore::new(3)),
     };
 
     scenario::scheduler::start_scheduler(pool);
