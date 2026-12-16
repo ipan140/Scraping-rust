@@ -1,4 +1,6 @@
-use crate::auth::model::{AuthResponse, Claims, LoginRequest, RegisterRequest, User, UserResponse};
+use crate::auth::model::{
+    AuthResponse, Claims, LoginRequest, RegisterRequest, UpdateProfileRequest, User, UserResponse,
+};
 use crate::auth::repository;
 use argon2::{
     password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
@@ -87,6 +89,38 @@ pub async fn register(
     })
 }
 
+pub async fn update_profile(
+    pool: &PgPool,
+    user_id: &str,
+    req: UpdateProfileRequest,
+) -> Result<UserResponse, (u16, String)> {
+    let mut user = repository::find_by_id(pool, user_id)
+        .await
+        .map_err(|e| (500, e.to_string()))?
+        .ok_or((404, "User tidak ditemukan".to_string()))?;
+
+    if let Some(name) = req.name {
+        let trimmed = name.trim().to_string();
+        if trimmed.is_empty() {
+            return Err((400, "Nama tidak boleh kosong".to_string()));
+        }
+        user.name = trimmed;
+    }
+
+    if let Some(password) = req.password {
+        if password.len() < 6 {
+            return Err((400, "Password minimal 6 karakter".to_string()));
+        }
+        user.password_hash = hash_password(&password).map_err(|e| (500, e))?;
+    }
+
+    repository::update_user(pool, &user.id, &user.name, &user.password_hash)
+        .await
+        .map_err(|e| (500, e.to_string()))?;
+
+    Ok(UserResponse::from(user))
+}
+
 pub async fn login(
     pool: &PgPool,
     jwt_secret: &str,
@@ -106,4 +140,36 @@ pub async fn login(
         token,
         user: UserResponse::from(user),
     })
+}
+
+pub async fn update_profile(
+    pool: &PgPool,
+    user_id: &str,
+    req: UpdateProfileRequest,
+) -> Result<UserResponse, (u16, String)> {
+    let mut user = repository::find_by_id(pool, user_id)
+        .await
+        .map_err(|e| (500, e.to_string()))?
+        .ok_or((404, "User tidak ditemukan".to_string()))?;
+
+    if let Some(name) = req.name {
+        let trimmed = name.trim().to_string();
+        if trimmed.is_empty() {
+            return Err((400, "Nama tidak boleh kosong".to_string()));
+        }
+        user.name = trimmed;
+    }
+
+    if let Some(password) = req.password {
+        if password.len() < 6 {
+            return Err((400, "Password minimal 6 karakter".to_string()));
+        }
+        user.password_hash = hash_password(&password).map_err(|e| (500, e))?;
+    }
+
+    repository::update_user(pool, &user.id, &user.name, &user.password_hash)
+        .await
+        .map_err(|e| (500, e.to_string()))?;
+
+    Ok(UserResponse::from(user))
 }

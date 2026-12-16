@@ -33,3 +33,18 @@ pub async fn create_user(pool: &PgPool, user: &User) -> Result<(), sqlx::Error> 
     .await?;
     Ok(())
 }
+
+pub async fn update_user(
+    pool: &PgPool,
+    id: &str,
+    name: &str,
+    password_hash: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE users SET name = $1, password_hash = $2 WHERE id = $3")
+        .bind(name)
+        .bind(password_hash)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}

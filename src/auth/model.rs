@@ -31,6 +31,14 @@ pub struct LoginRequest {
     pub password: String,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateProfileRequest {
+    #[schema(example = "Jane Doe")]
+    pub name: Option<String>,
+    #[schema(example = "newsecret123")]
+    pub password: Option<String>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct UserResponse {
     pub id: String,

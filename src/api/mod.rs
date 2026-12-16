@@ -1,5 +1,7 @@
 use crate::auth;
-use crate::auth::model::{AuthResponse, LoginRequest, RegisterRequest, UserResponse};
+use crate::auth::model::{
+    AuthResponse, LoginRequest, RegisterRequest, UpdateProfileRequest, UserResponse,
+};
 use crate::scenario;
 use crate::scenario::model::{CreateScenarioRequest, Scenario, ScrapeRun};
 use axum::{
@@ -45,6 +47,7 @@ impl Modify for SecurityAddon {
         auth::handler::register,
         auth::handler::login,
         auth::handler::me,
+        auth::handler::update_me,
         scenario::handler::list_scenarios,
         scenario::handler::create_scenario,
         scenario::handler::delete_scenario,
@@ -55,6 +58,7 @@ impl Modify for SecurityAddon {
         schemas(
             RegisterRequest,
             LoginRequest,
+            UpdateProfileRequest,
             AuthResponse,
             UserResponse,
             Scenario,
@@ -81,7 +85,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/login", post(auth::handler::login));
 
     let protected_auth = Router::new()
-        .route("/me", get(auth::handler::me))
+        .route("/me", get(auth::handler::me).put(auth::handler::update_me))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::middleware::auth_middleware,

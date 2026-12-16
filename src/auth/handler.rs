@@ -1,5 +1,7 @@
 use crate::api::AppState;
-use crate::auth::model::{AuthResponse, Claims, LoginRequest, RegisterRequest, UserResponse};
+use crate::auth::model::{
+    AuthResponse, Claims, LoginRequest, RegisterRequest, UpdateProfileRequest, UserResponse,
+};
 use crate::auth::{repository, service};
 use axum::{
     extract::{Extension, State},
@@ -79,4 +81,32 @@ pub async fn me(
         .ok_or((StatusCode::NOT_FOUND, Json(json!({ "error": "User not found" }))))?;
 
     Ok(Json(UserResponse::from(user)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/auth/me",
+    security(("bearer_auth" = [])),
+    request_body = UpdateProfileRequest,
+    responses(
+        (status = 200, description = "Profile updated", body = UserResponse),
+        (status = 400, description = "Invalid input"),
+        (status = 401, description = "Unauthorized")
+    ),
+    tag = "Auth"
+)]
+pub async fn update_me(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(payload): Json<UpdateProfileRequest>,
+) -> Result<Json<UserResponse>, (StatusCode, Json<Value>)> {
+    service::update_profile(&state.db, &claims.sub, payload)
+        .await
+        .map(Json)
+        .map_err(|(code, msg)| {
+            (
+                StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                Json(json!({ "error": msg })),
+            )
+        })
 }
