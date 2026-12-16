@@ -2,12 +2,17 @@ use crate::api::AppState;
 use crate::auth::model::Claims;
 use crate::browser;
 use crate::config::model::{CategoryConfig, ScraperConfig, WebDriverConfig};
-use crate::scenario::model::{CreateScenarioRequest, Scenario, ScrapeRun};
+use crate::model::ScrapedItem;
+use crate::scenario::model::{
+    CreateScenarioRequest, DashboardStats, ExportQuery, RunListQuery, Scenario, ScrapeRun,
+    UpdateScenarioRequest,
+};
 use crate::scenario::repository;
 use crate::scraper;
 use axum::{
-    extract::{Extension, Path, State},
-    http::StatusCode,
+    extract::{Extension, Path, Query, State},
+    http::{header, StatusCode},
+    response::IntoResponse,
     Json,
 };
 use chrono::Utc;
@@ -181,4 +186,178 @@ pub async fn get_run(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?
         .map(Json)
         .ok_or((StatusCode::NOT_FOUND, Json(json!({ "error": "Run not found" }))))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/scenarios/{id}",
+    security(("bearer_auth" = [])),
+    params(("id" = String, Path, description = "Scenario ID")),
+    request_body = UpdateScenarioRequest,
+    responses((status = 200, description = "Scenario updated", body = Scenario), (status = 404, description = "Not found")),
+    tag = "Scenarios"
+)]
+pub async fn update_scenario(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(id): Path<String>,
+    Json(payload): Json<UpdateScenarioRequest>,
+) -> Result<Json<Scenario>, (StatusCode, Json<Value>)> {
+    let mut scenario = repository::find_scenario(&state.db, &id, &claims.sub)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?
+        .ok_or((StatusCode::NOT_FOUND, Json(json!({ "error": "Scenario not found" }))))?;
+
+    if let Some(name) = payload.name {
+        scenario.name = name;
+    }
+    if let Some(start_url) = payload.start_url {
+        scenario.start_url = start_url;
+    }
+    if let Some(config_json) = payload.config_json {
+        scenario.config_json = config_json;
+    }
+
+    repository::update_scenario(
+        &state.db,
+        &scenario.id,
+        &claims.sub,
+        &scenario.name,
+        &scenario.start_url,
+        &scenario.config_json,
+    )
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+
+    Ok(Json(scenario))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/scenarios/runs",
+    security(("bearer_auth" = [])),
+    params(
+        ("status" = Option<String>, Query, description = "Filter by status (running, completed, failed)"),
+        ("page" = Option<i64>, Query, description = "Page number (default 1)"),
+        ("per_page" = Option<i64>, Query, description = "Items per page (default 20)")
+    ),
+    responses((status = 200, description = "List scrape runs", body = [ScrapeRun])),
+    tag = "Scenarios"
+)]
+pub async fn list_runs(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Query(query): Query<RunListQuery>,
+) -> Result<Json<Vec<ScrapeRun>>, (StatusCode, Json<Value>)> {
+    let page = query.page.unwrap_or(1).max(1);
+    let per_page = query.per_page.unwrap_or(20).clamp(1, 100);
+    let offset = (page - 1) * per_page;
+
+    repository::list_runs(&state.db, &claims.sub, query.status.as_deref(), per_page, offset)
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/scenarios/runs/{run_id}/export",
+    security(("bearer_auth" = [])),
+    params(
+        ("run_id" = String, Path, description = "Run ID"),
+        ("format" = Option<String>, Query, description = "Export format: json or csv (default json)")
+    ),
+    responses((status = 200, description = "Exported file"), (status = 404, description = "Not found")),
+    tag = "Scenarios"
+)]
+pub async fn export_run(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(run_id): Path<String>,
+    Query(query): Query<ExportQuery>,
+) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
+    let run = repository::find_run(&state.db, &run_id, &claims.sub)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?
+        .ok_or((StatusCode::NOT_FOUND, Json(json!({ "error": "Run not found" }))))?;
+
+    let raw_json = run.result_json.unwrap_or_else(|| "[]".to_string());
+    let fmt = query.format.unwrap_or_else(|| "json".to_string()).to_lowercase();
+
+    if fmt == "csv" {
+        let items: Vec<ScrapedItem> = serde_json::from_str(&raw_json).unwrap_or_default();
+        let mut wtr = csv::Writer::from_writer(vec![]);
+        let _ = wtr.write_record(["category", "title", "price", "url", "scraped_at"]);
+        for item in items {
+            let _ = wtr.write_record([
+                item.category,
+                item.title,
+                item.price.unwrap_or_default(),
+                item.url.unwrap_or_default(),
+                item.scraped_at.to_rfc3339(),
+            ]);
+        }
+        let data = wtr.into_inner().unwrap_or_default();
+        Ok((
+            [
+                (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"run_{}.csv\"", run_id),
+                ),
+            ],
+            data,
+        ))
+    } else {
+        Ok((
+            [
+                (header::CONTENT_TYPE, "application/json; charset=utf-8".to_string()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"run_{}.json\"", run_id),
+                ),
+            ],
+            raw_json.into_bytes(),
+        ))
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/dashboard/stats",
+    security(("bearer_auth" = [])),
+    responses((status = 200, description = "Dashboard summary stats", body = DashboardStats)),
+    tag = "Dashboard"
+)]
+pub async fn dashboard_stats(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<DashboardStats>, (StatusCode, Json<Value>)> {
+    let total_scenarios = repository::count_scenarios(&state.db, &claims.sub)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+    let total_runs = repository::count_runs_by_status(&state.db, &claims.sub, None)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+    let completed_runs = repository::count_runs_by_status(&state.db, &claims.sub, Some("completed"))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+    let failed_runs = repository::count_runs_by_status(&state.db, &claims.sub, Some("failed"))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+    let running_runs = repository::count_runs_by_status(&state.db, &claims.sub, Some("running"))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+    let recent_runs = repository::list_runs(&state.db, &claims.sub, None, 5, 0)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))))?;
+
+    Ok(Json(DashboardStats {
+        total_scenarios,
+        total_runs,
+        completed_runs,
+        failed_runs,
+        running_runs,
+        recent_runs,
+    }))
 }

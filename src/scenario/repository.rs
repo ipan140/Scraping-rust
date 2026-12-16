@@ -48,6 +48,27 @@ pub async fn delete_scenario(pool: &PgPool, id: &str, user_id: &str) -> Result<u
     Ok(res.rows_affected())
 }
 
+pub async fn update_scenario(
+    pool: &PgPool,
+    id: &str,
+    user_id: &str,
+    name: &str,
+    start_url: &str,
+    config_json: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE scenarios SET name = $1, start_url = $2, config_json = $3 WHERE id = $4 AND user_id = $5",
+    )
+    .bind(name)
+    .bind(start_url)
+    .bind(config_json)
+    .bind(id)
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn create_run(pool: &PgPool, run: &ScrapeRun) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO scrape_runs (id, scenario_id, user_id, status, total_items, started_at) VALUES ($1, $2, $3, $4, $5, $6)",
@@ -111,4 +132,64 @@ pub async fn find_run(
     .bind(user_id)
     .fetch_optional(pool)
     .await
+}
+
+pub async fn list_runs(
+    pool: &PgPool,
+    user_id: &str,
+    status: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<ScrapeRun>, sqlx::Error> {
+    if let Some(st) = status {
+        sqlx::query_as::<_, ScrapeRun>(
+            "SELECT id, scenario_id, user_id, status, total_items, result_json, error_message, started_at, finished_at FROM scrape_runs WHERE user_id = $1 AND status = $2 ORDER BY started_at DESC LIMIT $3 OFFSET $4",
+        )
+        .bind(user_id)
+        .bind(st)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(pool)
+        .await
+    } else {
+        sqlx::query_as::<_, ScrapeRun>(
+            "SELECT id, scenario_id, user_id, status, total_items, result_json, error_message, started_at, finished_at FROM scrape_runs WHERE user_id = $1 ORDER BY started_at DESC LIMIT $2 OFFSET $3",
+        )
+        .bind(user_id)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(pool)
+        .await
+    }
+}
+
+pub async fn count_scenarios(pool: &PgPool, user_id: &str) -> Result<i64, sqlx::Error> {
+    let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM scenarios WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
+}
+
+pub async fn count_runs_by_status(
+    pool: &PgPool,
+    user_id: &str,
+    status: Option<&str>,
+) -> Result<i64, sqlx::Error> {
+    if let Some(st) = status {
+        let (count,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM scrape_runs WHERE user_id = $1 AND status = $2")
+                .bind(user_id)
+                .bind(st)
+                .fetch_one(pool)
+                .await?;
+        Ok(count)
+    } else {
+        let (count,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM scrape_runs WHERE user_id = $1")
+                .bind(user_id)
+                .fetch_one(pool)
+                .await?;
+        Ok(count)
+    }
 }

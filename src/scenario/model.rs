@@ -22,6 +22,36 @@ pub struct CreateScenarioRequest {
     pub config_json: String,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateScenarioRequest {
+    pub name: Option<String>,
+    pub start_url: Option<String>,
+    pub config_json: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RunListQuery {
+    pub status: Option<String>,
+    pub page: Option<i64>,
+    pub per_page: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ExportQuery {
+    /// Output format: json or csv (default: json)
+    pub format: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DashboardStats {
+    pub total_scenarios: i64,
+    pub total_runs: i64,
+    pub completed_runs: i64,
+    pub failed_runs: i64,
+    pub running_runs: i64,
+    pub recent_runs: Vec<ScrapeRun>,
+}
+
 #[derive(Debug, Clone, FromRow, Serialize, ToSchema)]
 pub struct ScrapeRun {
     pub id: String,

@@ -3,10 +3,13 @@ use crate::auth::model::{
     AuthResponse, LoginRequest, RegisterRequest, UpdateProfileRequest, UserResponse,
 };
 use crate::scenario;
-use crate::scenario::model::{CreateScenarioRequest, Scenario, ScrapeRun};
+use crate::scenario::model::{
+    CreateScenarioRequest, DashboardStats, ExportQuery, RunListQuery, Scenario, ScrapeRun,
+    UpdateScenarioRequest,
+};
 use axum::{
     middleware,
-    routing::{delete, get, post},
+    routing::{get, post},
     Router,
 };
 use sqlx::PgPool;
@@ -50,9 +53,13 @@ impl Modify for SecurityAddon {
         auth::handler::update_me,
         scenario::handler::list_scenarios,
         scenario::handler::create_scenario,
+        scenario::handler::update_scenario,
         scenario::handler::delete_scenario,
         scenario::handler::run_scenario,
+        scenario::handler::list_runs,
         scenario::handler::get_run,
+        scenario::handler::export_run,
+        scenario::handler::dashboard_stats,
     ),
     components(
         schemas(
@@ -63,13 +70,18 @@ impl Modify for SecurityAddon {
             UserResponse,
             Scenario,
             CreateScenarioRequest,
+            UpdateScenarioRequest,
+            RunListQuery,
+            ExportQuery,
+            DashboardStats,
             ScrapeRun
         )
     ),
     modifiers(&SecurityAddon),
     tags(
         (name = "Auth", description = "User registration, login, and profile endpoints"),
-        (name = "Scenarios", description = "Manage scraping scenarios and trigger runs")
+        (name = "Scenarios", description = "Manage scraping scenarios and trigger runs"),
+        (name = "Dashboard", description = "Dashboard summary and statistics")
     ),
     info(
         title = "Scraper Rust Dashboard API",
@@ -96,9 +108,23 @@ pub fn build_router(state: AppState) -> Router {
             "/",
             get(scenario::handler::list_scenarios).post(scenario::handler::create_scenario),
         )
-        .route("/{id}", delete(scenario::handler::delete_scenario))
+        .route(
+            "/{id}",
+            get(scenario::handler::list_scenarios)
+                .put(scenario::handler::update_scenario)
+                .delete(scenario::handler::delete_scenario),
+        )
         .route("/{id}/run", post(scenario::handler::run_scenario))
+        .route("/runs", get(scenario::handler::list_runs))
         .route("/runs/{run_id}", get(scenario::handler::get_run))
+        .route("/runs/{run_id}/export", get(scenario::handler::export_run))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::middleware::auth_middleware,
+        ));
+
+    let protected_dashboard = Router::new()
+        .route("/stats", get(scenario::handler::dashboard_stats))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::middleware::auth_middleware,
@@ -106,7 +132,8 @@ pub fn build_router(state: AppState) -> Router {
 
     let api_v1 = Router::new()
         .nest("/auth", public_auth.merge(protected_auth))
-        .nest("/scenarios", protected_scenarios);
+        .nest("/scenarios", protected_scenarios)
+        .nest("/dashboard", protected_dashboard);
 
     Router::new()
         .nest("/api/v1", api_v1)
